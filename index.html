@@ -8,18 +8,35 @@ const $=id=>document.getElementById(id);
 const map=L.map('map',{layers:[osm]});const layers=L.control.layers({'Open Street Map':osm,'Topografisch (OpenTopoMap)':topo,'Luftbild (Esri)':aerial}).addTo(map);L.control.scale({imperial:false}).addTo(map);
 const border=L.geoJSON(data,{style:{color:'white',weight:7,fill:false,interactive:false}});const boundary=L.layerGroup([border,L.geoJSON(data,{style:{color:'#dc2626',weight:3.5,fill:false,interactive:false}})]).addTo(map);layers.addOverlay(boundary,'Gemarkungsgrenze');
 
-// Stationing along the exterior boundary, starting at its first coordinate.
+// Stationing along the exterior boundary from the closest point to Sportplatz Laubach.
 const milestones=L.layerGroup().addTo(map);
 layers.addOverlay(milestones,'Kilometermarkierungen');
 function addKilometerMarkers(){
-  const ring=data.geometry.coordinates[0][0].slice().reverse().map(([lon,lat])=>L.latLng(lat,lon));
+  const start=L.latLng(50.357412,8.424666);
+  const closedRing=data.geometry.coordinates[0][0].slice().reverse().map(([lon,lat])=>L.latLng(lat,lon));
+  // Project the start onto the closest boundary segment, then rotate the closed ring.
+  let bestDistance=Infinity, segment=0, projected=null;
+  const k=Math.PI/180*6371000,c=Math.cos(start.lat*Math.PI/180);
+  for(let i=0;i<closedRing.length-1;i++){
+    const a=closedRing[i],b=closedRing[i+1];
+    const x=(a.lng-start.lng)*k*c,y=(a.lat-start.lat)*k;
+    const u=(b.lng-a.lng)*k*c,v=(b.lat-a.lat)*k;
+    const t=Math.max(0,Math.min(1,-(x*u+y*v)/(u*u+v*v||1)));
+    const distance=Math.hypot(x+t*u,y+t*v);
+    if(distance<bestDistance){
+      bestDistance=distance;segment=i;
+      projected=L.latLng(a.lat+t*(b.lat-a.lat),a.lng+t*(b.lng-a.lng));
+    }
+  }
+  const vertices=closedRing.slice(0,-1);
+  const ring=[projected,...vertices.slice(segment+1),...vertices.slice(0,segment+1),projected];
   let traveled=0, next=1000;
   function addMarker(point,km){
     const label=km+' km';
     L.marker(point,{icon:L.divIcon({className:'km-label',html:label,iconSize:[48,24],iconAnchor:[24,12]}),title:'Gemarkungsgrenze – '+label,alt:label})
-      .bindPopup('Gemarkungsgrenze: '+label).addTo(milestones);
+      .bindPopup(km===0?'Sportplatz Laubach – Start (0 km)':'Gemarkungsgrenze: '+label).addTo(milestones);
   }
-  addMarker(ring[0],0);
+  addMarker(start,0);
   for(let i=1;i<ring.length;i++){
     const a=ring[i-1],b=ring[i],length=map.distance(a,b);
     if(length<=0)continue;
